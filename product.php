@@ -7,9 +7,12 @@ include('top.php');
 ?>
 
   <?php
-  $sql = "SELECT * FROM Product where id = " . $_GET['id'] . " LIMIT 1";
-  $result = $conn->query($sql);
+  $result = run_query($conn, "SELECT * FROM Product where id = ? LIMIT 1", [(int) ($_GET['id'] ?? 0)]);
   $product = $result->fetch_assoc();
+  if (!$product) {
+    header("Location: index.php");
+    exit;
+  }
 
   ?>
   <h3 class="center-text product-header text-font-family text-color-black" style="<?= $product['splashStyle'] ?>"><?= $product['productName'] ?></h3>

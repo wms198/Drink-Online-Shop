@@ -1,17 +1,29 @@
 <?php
-$servername = "localhost";
-$username = "root";
-$password = "";
-$database = "drink";
+// Defaults are for a local XAMPP setup; set the environment variables to change them.
+$servername = getenv('DB_HOST') ?: "localhost";
+$username = getenv('DB_USER') ?: "root";
+$password = getenv('DB_PASSWORD') ?: "";
+$database = getenv('DB_NAME') ?: "drink";
+$port = (int) (getenv('DB_PORT') ?: 3306);
 
 // Create connection
-$conn = new mysqli($servername, $username, $password, $database);
+$conn = new mysqli($servername, $username, $password, $database, $port);
 
 // Check connection
 if ($conn->connect_error) {
   die("Connection failed: " . $conn->connect_error);
 }
 error_log("DB connected");
+
+// Runs a query with its values kept separate from the SQL, so user input can never change the query.
+// Returns the rows for a SELECT and true for INSERT, UPDATE and DELETE.
+function run_query($conn, $sql, $params = array())
+{
+  $stmt = $conn->prepare($sql);
+  $stmt->execute($params);
+  $result = $stmt->get_result();
+  return $result === false ? true : $result;
+}
 
 function add_to_cart($conn, $user_id, $prodcutId, $amount, $is_total = false)
 {
@@ -27,19 +39,14 @@ function add_to_cart($conn, $user_id, $prodcutId, $amount, $is_total = false)
           $new_amount= $amount;
         }
         $new_item = false;
-        $sql = "UPDATE `OrderDetail` SET amount = " . $new_amount . " WHERE orderId = " . $b['id'] . " and productId = " . $i['id'];
-        error_log($sql);
-        $result = $conn->query($sql);
+        run_query($conn, "UPDATE `OrderDetail` SET amount = ? WHERE orderId = ? and productId = ?", [$new_amount, $b['id'], $i['id']]);
       }
     }
     if ($new_item) {
-      $sql = "INSERT INTO `OrderDetail` (orderId, productId, amount) VALUES (" . $b['id'] . "," . $prodcutId . "," . $amount . ")";
-      $result =  $conn->query($sql);
+      run_query($conn, "INSERT INTO `OrderDetail` (orderId, productId, amount) VALUES (?, ?, ?)", [$b['id'], $prodcutId, $amount]);
     }
   } else if($is_total) {
-    $sql = "DELETE FROM `OrderDetail` WHERE orderId = " . $b['id'] . " and productId = " . $prodcutId;
-    error_log($sql);
-    $result = $conn->query($sql);
+    run_query($conn, "DELETE FROM `OrderDetail` WHERE orderId = ? and productId = ?", [$b['id'], $prodcutId]);
   }
   $b = get_or_create_basket($conn, $user_id);
   return $b;
@@ -51,20 +58,17 @@ function get_or_create_basket($conn, $user_id)
   $basket = array('id' => 0, 'items' => array(), 'total_items' => 0, 'total_price' => 0);
 
   if ($user_id == 0) {
-    $sql = "SELECT id FROM `Order` where userId is null and sessionId ='" . session_id() . "'"; // not logged in
+    $result = run_query($conn, "SELECT id FROM `Order` where userId is null and sessionId = ?", [session_id()]); // not logged in
   } else {
-    $sql = "SELECT id FROM `Order` where orderDate is null and userId =" . $user_id; // logged in
+    $result = run_query($conn, "SELECT id FROM `Order` where orderDate is null and userId = ?", [$user_id]); // logged in
   }
-  //echo $sql;
-  $result = $conn->query($sql);
   if ($result->num_rows == 0) {
     $basket_id = create_basket($conn, $user_id);
     $basket['id'] = $basket_id;
     return $basket;
   }
   $basket['id'] = $result->fetch_assoc()['id'];
-  $sql = "SELECT d.amount, p.* , d.amount * p.price as totalPrice FROM OrderDetail as d join Product as p on d.productId = p.id where d.orderId =" . $basket['id'];
-  $result = $conn->query($sql);
+  $result = run_query($conn, "SELECT d.amount, p.* , d.amount * p.price as totalPrice FROM OrderDetail as d join Product as p on d.productId = p.id where d.orderId = ?", [$basket['id']]);
 
   while ($i = $result->fetch_assoc()) {
 
@@ -78,38 +82,32 @@ function get_or_create_basket($conn, $user_id)
 function create_basket($conn, $user_id)
 {
   if ($user_id == 0) {
-    $sql = "INSERT INTO `Order` (sessionId) VALUES ('" . session_id() . "')";
+    run_query($conn, "INSERT INTO `Order` (sessionId) VALUES (?)", [session_id()]);
   } else {
-    $sql = "INSERT INTO `Order` (userId, sessionId) VALUES (" . $user_id . ",  '" . session_id() . "')";
+    run_query($conn, "INSERT INTO `Order` (userId, sessionId) VALUES (?, ?)", [$user_id, session_id()]);
   }
-  if ($conn->query($sql) === TRUE) {
-    return $conn->insert_id;
-  } else {
-    error_log("Error: " . $sql . "\n" . $conn->error);
-  }
+  return $conn->insert_id;
 }
 
 function sign_up($conn, $email, $password)
 {
   $pw_hash = password_hash($password, PASSWORD_DEFAULT);
-  $sql = "INSERT INTO `User` (email, password) VALUES ('" . $email . "', '" . $pw_hash . "')";
-
-  if ($conn->query($sql) === TRUE) {
-    $user_id = $conn->insert_id;
-    $_SESSION['user_id'] = $user_id;
-    $_SESSION['wrong_pw'] = 0;
-    merge_baskets($conn, $user_id);
-    return $user_id;
-  } else {
-    error_log("Error: " . $sql . "\n" . $conn->error);
+  try {
+    run_query($conn, "INSERT INTO `User` (email, password) VALUES (?, ?)", [$email, $pw_hash]);
+  } catch (mysqli_sql_exception $e) { // for example: the email is already registered
+    error_log("Sign up failed: " . $e->getMessage());
     return 0;
   }
+  $user_id = $conn->insert_id;
+  $_SESSION['user_id'] = $user_id;
+  $_SESSION['wrong_pw'] = 0;
+  merge_baskets($conn, $user_id);
+  return $user_id;
 }
 
 function login($conn, $email, $password)
 {
-  $sql = "SELECT id, firstName, password from `User` where email = '" . $email . "'";
-  $result = $conn->query($sql);
+  $result = run_query($conn, "SELECT id, firstName, password from `User` where email = ?", [$email]);
   if ($result->num_rows == 0) {
     return 0;
   }
@@ -136,34 +134,20 @@ function merge_baskets($conn, $user_id){
 }
 
 function clear_basket($conn, $basket_id){
-  $sql = "DELETE FROM `OrderDetail` WHERE orderId = " . $basket_id;
-  error_log($sql);
-  $conn->query($sql);
+  run_query($conn, "DELETE FROM `OrderDetail` WHERE orderId = ?", [$basket_id]);
 }
 
 function user_info($conn, $user_id, $firstName, $lastName, $company, $street, $city, $country, $postcode, $telefone)
 {
-  $sql = "update `User` set firstName = '" . $firstName .
-    "', lastName = '" . $lastName .
-    "', company = '" . $company .
-    "', street = '" . $street .
-    "', city = '" . $city .
-    "', country = '" . $country .
-    "', postcode = '" . $postcode .
-    "', telefone = '" . $telefone .
-    "' where id = " . $user_id;
-  echo $sql;
-  if ($conn->query($sql) === TRUE) {
-    return true;
-  } else {
-    error_log("Error: " . $sql . "\n" . $conn->error);
-    return false;
-  }
+  return run_query(
+    $conn,
+    "UPDATE `User` SET firstName = ?, lastName = ?, company = ?, street = ?, city = ?, country = ?, postcode = ?, telefone = ? WHERE id = ?",
+    [$firstName, $lastName, $company, $street, $city, $country, $postcode, $telefone, $user_id]
+  );
 }
 
 function get_user_info($conn, $user_id){
-  $sql="SELECT * FROM `User` where id =" .$user_id;
-  $info = $conn->query($sql);
+  $info = run_query($conn, "SELECT * FROM `User` where id = ?", [$user_id]);
   if ($info->num_rows != 0){
     return $info->fetch_assoc(); 
   }
@@ -189,33 +173,11 @@ function get_img($p)
 function make_basket_final($conn, $user_id)
 {
   $basket = get_or_create_basket($conn, $user_id);
-  $sql = "UPDATE `order`
-          SET orderDate = NOW()
-          WHERE id = " . $basket["id"];
-  if ($conn->query($sql) === TRUE) {
-    return true;
-  } else {
-    error_log("Error: " . $sql . "\n" . $conn->error);
-    return false;
-  }
+  return run_query($conn, "UPDATE `Order` SET orderDate = NOW() WHERE id = ?", [$basket["id"]]);
 }
 
-function NOT_USED_total_amount_update($conn, $user_id, $amount)
+// Makes text safe to print inside HTML.
+function e($text)
 {
-
-  $basket = array('id' => 0, 'total_amount' => 0);
-  if ($user_id != 0) {
-    $sql = "SELECT id FROM `Order` where userId =" . $user_id;
-  }
-  $result = $conn->query($sql);
-  $basket['id'] = $result->fetch_assoc()['id'];
-
-
-  $sql = "SELECT d.orderId, d.amount from orderDetail as d inner join product as p on d.productId = p.id where d.orderId =" . $basket['id'];
-  $result = $conn->query($sql);
-
-  while ($i = $result->fetch_assoc()) {
-    $basket['total_amount'] += $i['amount'];
-  }
-  return $basket['total_amount'];
+  return htmlspecialchars($text ?? "", ENT_QUOTES);
 }

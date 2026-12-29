@@ -24,7 +24,7 @@ include('top.php');
       <div class="itemsDetailProduct text-font-family text-color" >
         <div>
           <div class="name">
-            <a class="no-link-style" style="<?= $product['splashStyle'] ?> href="product.php?id=<?= $product['id'] ?>"><?= $product['productName'] ?></a>
+            <a class="no-link-style" style="<?= $product['splashStyle'] ?>" href="product.php?id=<?= $product['id'] ?>"><?= $product['productName'] ?></a>
           </div>
           <div class="itemsDetailProductDetails text-font-family ">
             <div>$ <?= $product['price'] ?></div>

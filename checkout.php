@@ -5,6 +5,7 @@ include('db.php');
 include('head.php');
 if ($user_id == 0) {
   header("Location: signup.php");
+  exit;
 } else {
   $result = make_basket_final($conn, $user_id);
 }

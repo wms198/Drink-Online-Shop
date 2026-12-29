@@ -1,4 +1,5 @@
 <?php
+ob_start(); // hold the page back so header("Location: ...") still works after the HTML has started
 session_start();
 $user_id = 0;
 if (isset($_SESSION['user_id'])) {

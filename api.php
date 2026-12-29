@@ -13,7 +13,7 @@ error_log("api data: " . json_encode($data));
 $op =  $data["operation"];
 
 if ($op == "addToCart") {
-  $basket = add_to_cart($conn, $user_id, $data['id'], $data['amount'], $data['is_total']);
+  $basket = add_to_cart($conn, $user_id, (int) $data['id'], max(0, (int) $data['amount']), (bool) $data['is_total']);
   //json_encode($basket):turn $basket (=array) into a string
   echo json_encode($basket);
 } else if ($op == "getBasket") {

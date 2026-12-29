@@ -17,18 +17,21 @@ $passwords_match = true;
 
 
 
-if ($_POST['action'] == 'login') {
+$action = $_POST['action'] ?? '';
+if ($action == 'login') {
   $user_id = login($conn, $_POST['email'], $_POST['password']);
   if ($user_id != 0) {
     header("Location: index.php");
+    exit;
   } else {
     $credentials_correct = false;
   }
-} else if ($_POST['action'] == 'signup') {
+} else if ($action == 'signup') {
   if (isset($_POST['password1']) && $_POST['password1'] == $_POST['password2']) {
     $user_id = sign_up($conn, $_POST['email'], $_POST['password1']);
     if ($user_id != 0) {
      header("Location: basket.php");
+     exit;
     } else {
       die("something bad look at logs");
     }
@@ -44,9 +47,9 @@ $message = array(
 include('top.php');
 
 if($credentials_correct == false || $passwords_match == false){
-  $_SESSION['wrong_pw'] = intval($_SESSION['wrong_pw']) + 1;
+  $_SESSION['wrong_pw'] = intval($_SESSION['wrong_pw'] ?? 0) + 1;
 }
-if($_SESSION['wrong_pw'] > 3){
+if(($_SESSION['wrong_pw'] ?? 0) > 3){
   $_SESSION['wrong_pw'] = 3;
 }
 ?>
@@ -57,7 +60,7 @@ if($_SESSION['wrong_pw'] > 3){
     <h2 class="text-color text-font-family">Login</h2>
     <form method="post" action="">
       <input hidden name="action" value="login" class="text-font-family">
-      <input type="email" name="email" placeholder="Email" value="<?= $_POST['email'] ?>" class="text-font-family text-color-darkgreen">
+      <input type="email" name="email" placeholder="Email" value="<?= e($_POST['email'] ?? '') ?>" class="text-font-family text-color-darkgreen">
       <input type="password" name="password" placeholder="Password" class="text-font-family text-color-darkgreen">
       <div>
         <?php if (!$credentials_correct) ?>
@@ -75,7 +78,7 @@ if($_SESSION['wrong_pw'] > 3){
 
       <input hidden name="action" value="signup">
       <div>
-        <input type="email" name="email" placeholder="Email" value="<?= $_POST['email'] ?>" class="text-font-family text-color-peachfuzz">
+        <input type="email" name="email" placeholder="Email" value="<?= e($_POST['email'] ?? '') ?>" class="text-font-family text-color-peachfuzz">
       </div>
       <div>
         <input type="password" name="password1" placeholder="Password" class="text-font-family text-color-darkgreen">
@@ -94,7 +97,7 @@ if($_SESSION['wrong_pw'] > 3){
   <div class="warningContainer">
     <div id="error-box" class="">
       <div style="margin-block: 26px"></div>
-        <span id="error-message" class="text-font-family "><?php echo $message[$_SESSION['wrong_pw'] - 1]?></span>
+        <span id="error-message" class="text-font-family "><?php echo $message[($_SESSION['wrong_pw'] ?? 0) - 1] ?? ''?></span>
 
         <button onclick="toggle_signup_error()" class="text-font-family">Got it</button>
     </div>
